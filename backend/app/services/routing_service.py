@@ -13,7 +13,9 @@ from app.models import (
     Retailer,
     RetailerCluster,
 )
-from app.services.messaging import get_messaging_provider
+from app.services.alert_service import parse_recipient_phones
+from app.services.config_service import get_config_value
+from app.services.messaging import SimulatorProvider, get_messaging_provider
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +157,11 @@ def send_agent_reply(
         conv.agent_id = agent_id
 
     provider = get_messaging_provider(db)
+    if provider.name == "twilio":
+        only_group = (get_config_value(db, "twilio_only_broadcast_group") or "true").lower() == "true"
+        group_phones = parse_recipient_phones(get_config_value(db, "whatsapp_alert_recipients"))
+        if only_group and group_phones and retailer.phone not in group_phones:
+            provider = SimulatorProvider()
     send_res = provider.send_message(retailer.phone, body)
 
     msg = Message(

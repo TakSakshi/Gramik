@@ -29,6 +29,14 @@ DEFAULT_CONFIG_MAP: Dict[str, Dict[str, str]] = {
         "default": lambda s: "true",
         "description": "Automatically assign least-loaded active agent to new clusters and conversations",
     },
+    "whatsapp_alert_recipients": {
+        "default": lambda s: "",
+        "description": "Comma-separated WhatsApp phone numbers to automatically notify on every price update",
+    },
+    "twilio_only_broadcast_group": {
+        "default": lambda s: "true",
+        "description": "When Twilio is active, send live WhatsApp calls only to the configured recipient group (not seeded demo numbers)",
+    },
 }
 
 
@@ -68,4 +76,6 @@ def get_all_config(db: Session) -> Dict[str, Any]:
         "clustering_random_state": int(get_config_value(db, "clustering_random_state") or 42),
         "messaging_provider": get_config_value(db, "messaging_provider") or "simulator",
         "auto_assign_agent": get_config_value(db, "auto_assign_agent").lower() == "true",
+        "whatsapp_alert_recipients": get_config_value(db, "whatsapp_alert_recipients") or "",
+        "twilio_only_broadcast_group": (get_config_value(db, "twilio_only_broadcast_group") or "true").lower() == "true",
     }

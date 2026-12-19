@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import PriceCurrent, PriceHistory, PriceRun
-from app.services.alert_service import process_price_run_alerts
+from app.services.alert_service import (
+    process_price_run_alerts,
+    send_group_price_update_notifications,
+)
 from app.services.clustering_service import recalculate_clusters
 from app.services.config_service import get_config_value
 
@@ -121,8 +124,15 @@ def run_price_ingestion(
         cluster_summary = recalculate_clusters(db, run_id=run.id)
 
         alert_summary = {"sent": 0, "skipped": 0, "failed": 0}
+        group_alert_summary = {"sent": 0, "failed": 0, "recipients": 0, "provider": None, "error": None}
         if trigger_alerts:
             alert_summary = process_price_run_alerts(db, price_run_id=run.id)
+            single_loc = next(iter(price_overrides.keys())) if price_overrides and len(price_overrides) == 1 else None
+            group_alert_summary = send_group_price_update_notifications(
+                db,
+                price_run_id=run.id,
+                single_sku_location=single_loc,
+            )
 
         run.rows_in = rows_in
         run.rows_changed = rows_changed
@@ -138,6 +148,7 @@ def run_price_ingestion(
             "clusters_active": cluster_summary["clusters_active"],
             "changes_logged": cluster_summary["changes_logged"],
             "alerts": alert_summary,
+            "group_alerts": group_alert_summary,
         }
     except Exception:
         db.rollback()
