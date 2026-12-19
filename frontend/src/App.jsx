@@ -7,6 +7,7 @@ import ClusterChangesPage from './pages/ClusterChangesPage';
 import ClustersPage from './pages/ClustersPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
+import NotificationsPage from './pages/NotificationsPage';
 import OrdersPage from './pages/OrdersPage';
 import PricesPage from './pages/PricesPage';
 import RetailersPage from './pages/RetailersPage';
@@ -48,6 +49,7 @@ export function AppRoutes() {
         <Route path="simulator" element={<SimulatorPage />} />
         <Route path="agent-console" element={<AgentConsolePage />} />
         <Route path="orders" element={<OrdersPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

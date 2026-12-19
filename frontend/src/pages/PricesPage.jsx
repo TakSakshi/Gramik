@@ -71,8 +71,12 @@ export default function PricesPage() {
     try {
       const res = await api.post('/api/prices/run', { variation_percent: 4.5, trigger_alerts: true });
       const d = res.data;
+      const g = d.group_alerts;
+      const groupNote = g?.recipients
+        ? ` WhatsApp group (${g.recipients} numbers): ${g.sent} sent${g.failed ? `, ${g.failed} failed` : ''}${g.error ? ` (${g.error})` : ''}.`
+        : '';
       setStatusMsg(
-        `Price run #${d.run_id} finished: ${d.rows_changed} updated, ${d.changes_logged} cluster log events, ${d.alerts?.sent || 0} alerts sent.`
+        `Price run #${d.run_id} finished: ${d.rows_changed} updated, ${d.changes_logged} cluster log events, ${d.alerts?.sent || 0} cluster alerts.${groupNote}`
       );
       await fetchPrices();
     } catch (err) {
@@ -99,8 +103,12 @@ export default function PricesPage() {
         new_price: Number(newPrice),
         trigger_alerts: true,
       });
+      const g = res.data.group_alerts;
+      const groupNote = g?.recipients
+        ? ` Group WhatsApp (${g.recipients}): ${g.sent} sent${g.failed ? `, ${g.failed} failed` : ''}${g.error ? ` (${g.error})` : ''}.`
+        : '';
       setStatusMsg(
-        `Updated ${editItem.product_name} (${editItem.dark_store}) to Rs. ${newPrice}. Alerts sent: ${res.data.alerts?.sent || 0}`
+        `Updated ${editItem.product_name} (${editItem.dark_store}) to Rs. ${newPrice}. Cluster alerts: ${res.data.alerts?.sent || 0}.${groupNote}`
       );
       setEditItem(null);
       await fetchPrices();

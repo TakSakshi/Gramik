@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   Activity,
+  Bell,
   GitBranch,
   History,
   Headphones,
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { to: '/simulator', label: 'WhatsApp Simulator', icon: MessageSquare },
   { to: '/agent-console', label: 'Agent Console', icon: Headphones },
   { to: '/orders', label: 'Orders', icon: ShoppingCart },
+  { to: '/notifications', label: 'Crop Messaging', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

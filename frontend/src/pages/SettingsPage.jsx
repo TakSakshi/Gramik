@@ -30,6 +30,8 @@ export default function SettingsPage() {
         clustering_random_state: Number(config.clustering_random_state),
         messaging_provider: config.messaging_provider,
         auto_assign_agent: Boolean(config.auto_assign_agent),
+        whatsapp_alert_recipients: config.whatsapp_alert_recipients || '',
+        twilio_only_broadcast_group: Boolean(config.twilio_only_broadcast_group),
       });
       setConfig(res.data);
       setSavedBanner('System configuration updated and persisted to PostgreSQL.');
@@ -158,6 +160,36 @@ export default function SettingsPage() {
               <option value="twilio">Twilio WhatsApp Sandbox</option>
               <option value="meta">Meta WhatsApp Cloud API</option>
             </select>
+          </div>
+
+          <div>
+            <label htmlFor="cfg-group-phones" className="mb-1 block text-xs font-medium text-slate-700">
+              Auto-Notify WhatsApp Group Numbers (sent automatically on every price update)
+            </label>
+            <input
+              id="cfg-group-phones"
+              type="text"
+              placeholder="+917017336936, +919302284380"
+              value={config.whatsapp_alert_recipients || ''}
+              onChange={(e) => setConfig({ ...config, whatsapp_alert_recipients: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Comma-separated phone numbers. Every manual price update or simulator run automatically sends a WhatsApp notification to these numbers.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              id="cfg-only-group"
+              type="checkbox"
+              checked={Boolean(config.twilio_only_broadcast_group)}
+              onChange={(e) => setConfig({ ...config, twilio_only_broadcast_group: e.target.checked })}
+              className="h-4 w-4 accent-emerald-700"
+            />
+            <label htmlFor="cfg-only-group" className="text-xs text-slate-700">
+              In Twilio mode, send real WhatsApp API calls only to the group numbers above (keeps seeded demo retailers in Simulator to save Twilio Sandbox quota)
+            </label>
           </div>
 
           <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-xs">
