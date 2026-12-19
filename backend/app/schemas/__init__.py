@@ -123,6 +123,8 @@ class SettingsUpdateRequest(BaseModel):
     clustering_random_state: Optional[int] = Field(default=None, ge=0, le=99999)
     messaging_provider: Optional[str] = Field(default=None, pattern="^(simulator|twilio|meta)$")
     auto_assign_agent: Optional[bool] = None
+    whatsapp_alert_recipients: Optional[str] = None
+    twilio_only_broadcast_group: Optional[bool] = None
 
 
 class AgentStatusUpdate(BaseModel):
@@ -132,3 +134,15 @@ class AgentStatusUpdate(BaseModel):
 class TestNotificationRequest(BaseModel):
     retailer_id: int
     message: Optional[str] = None
+
+
+class SendCropMessageRequest(BaseModel):
+    retailer_id: Optional[int] = None
+    phone: Optional[str] = None
+    use_sandbox_default: bool = False
+    use_alert_group: bool = False
+    sku_ids: List[int] = Field(default_factory=list)
+    district: str = Field(default="Lucknow")
+    custom_message: Optional[str] = None
+    language: str = Field(default="hi", pattern="^(hi|en)$")
+    provider_override: Optional[str] = Field(default=None, pattern="^(simulator|twilio|meta)$")

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import asc, desc
 from sqlalchemy.orm import Session
 
@@ -215,10 +216,11 @@ async def trigger_price_run(
 ):
     req = payload or PriceRunRequest()
     try:
-        result = run_price_ingestion(
+        result = await run_in_threadpool(
+            run_price_ingestion,
             db,
-            variation_percent=req.variation_percent,
-            trigger_alerts=req.trigger_alerts,
+            req.variation_percent,
+            req.trigger_alerts,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
@@ -245,10 +247,12 @@ async def update_single_price(
         raise HTTPException(status_code=404, detail="Price entry for SKU and location not found")
 
     try:
-        result = run_price_ingestion(
+        result = await run_in_threadpool(
+            run_price_ingestion,
             db,
-            trigger_alerts=payload.trigger_alerts,
-            price_overrides={(payload.sku_id, payload.location_id): payload.new_price},
+            4.5,
+            payload.trigger_alerts,
+            {(payload.sku_id, payload.location_id): payload.new_price},
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
