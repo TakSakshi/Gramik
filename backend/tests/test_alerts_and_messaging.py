@@ -4,8 +4,9 @@ import json
 from twilio.request_validator import RequestValidator
 
 from app.config import get_settings
-from app.models import Cluster, NotificationLog, PriceCurrent, RetailerCluster
+from app.models import Cluster, NotificationLog, PriceCurrent, Retailer, RetailerCluster
 from app.services.alert_service import process_price_run_alerts
+from app.services.config_service import set_config_value
 from app.services.messaging import SimulatorProvider, get_messaging_provider
 from app.services.price_simulator import run_price_ingestion
 
@@ -113,3 +114,53 @@ def test_webhook_signature_validation(client, db, seeded_core, monkeypatch):
     assert "DAP 50kg" in good_meta.json()["reply"]
 
     get_settings.cache_clear()
+
+
+def test_send_crop_message_endpoint(client, db, seeded_core):
+    """Send live crop rate & advisory message via configured MessagingProvider."""
+    dap = seeded_core["dap"]
+    ret_lko = seeded_core["ret_lko"]
+    headers = seeded_core["headers"]
+
+    res = client.post(
+        "/api/notifications/send-crop-message",
+        json={
+            "retailer_id": ret_lko.id,
+            "sku_ids": [dap.id],
+            "district": "Lucknow",
+            "custom_message": "Kharif stock available today.",
+            "language": "hi",
+            "provider_override": "simulator",
+        },
+        headers=headers,
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "DELIVERED"
+    assert "DAP 50kg" in body["message"]
+    assert "Kharif stock available today." in body["message"]
+    assert db.query(NotificationLog).filter(NotificationLog.id == body["id"]).first() is not None
+
+
+def test_group_auto_notify_on_price_update(db, seeded_core):
+    """Every price update automatically sends WhatsApp notifications to all configured group numbers."""
+    dap = seeded_core["dap"]
+    l_lko = seeded_core["locations"][0]
+
+    set_config_value(db, "whatsapp_alert_recipients", "7017336936, 9302284380")
+    db.commit()
+
+    res = run_price_ingestion(
+        db,
+        trigger_alerts=True,
+        price_overrides={(dap.id, l_lko.id): 1355.00},  # < 2% manual tweak still notifies group!
+    )
+    assert res["group_alerts"]["recipients"] == 2
+    assert res["group_alerts"]["sent"] == 2
+
+    phones_notified = {
+        r.phone
+        for nl, r in db.query(NotificationLog, Retailer).join(Retailer, NotificationLog.retailer_id == Retailer.id).all()
+    }
+    assert "+917017336936" in phones_notified
+    assert "+919302284380" in phones_notified

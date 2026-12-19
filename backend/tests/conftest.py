@@ -10,6 +10,7 @@ TEST_DB_URL = os.environ.get(
     "postgresql+psycopg2://jaypathak@localhost:5432/gramik_test",
 )
 os.environ["DATABASE_URL"] = TEST_DB_URL
+os.environ["MESSAGING_PROVIDER"] = "simulator"
 
 from app.config import get_settings
 get_settings.cache_clear()
