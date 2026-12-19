@@ -5,12 +5,24 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
+from app.models import Message
 from app.services.chatbot_service import process_inbound_message
 from app.services.messaging.meta_provider import MetaWhatsAppProvider
 from app.services.messaging.twilio_provider import TwilioWhatsAppProvider
 from app.websocket_manager import ws_manager
 
 router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
+
+
+def _resolve_twilio_request_url(request: Request) -> str:
+    """Reconstruct external URL when behind reverse proxies (ngrok / Render HTTPS)."""
+    proto = request.headers.get("x-forwarded-proto")
+    host = request.headers.get("x-forwarded-host")
+    if proto and host:
+        path = request.url.path
+        query = f"?{request.url.query}" if request.url.query else ""
+        return f"{proto}://{host}{path}{query}"
+    return str(request.url)
 
 
 @router.post("/twilio")
@@ -22,8 +34,9 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)):
     form_data = await request.form()
     params = {k: str(v) for k, v in form_data.items()}
     headers = {k.lower(): v for k, v in request.headers.items()}
+    resolved_url = _resolve_twilio_request_url(request)
 
-    if not provider.verify_webhook(headers, raw_body, url=str(request.url), form_params=params):
+    if not provider.verify_webhook(headers, raw_body, url=resolved_url, form_params=params):
         raise HTTPException(status_code=403, detail="Invalid Twilio webhook signature")
 
     norm = provider.receive_webhook(params)
@@ -52,6 +65,31 @@ async def twilio_webhook(request: Request, db: Session = Depends(get_db)):
     else:
         twiml = "<Response/>"
     return Response(content=twiml, media_type="application/xml")
+
+
+@router.post("/twilio/status")
+async def twilio_status_callback(request: Request, db: Session = Depends(get_db)):
+    """Handle Twilio message delivery status callbacks (sent, delivered, read, failed)."""
+    settings = get_settings()
+    provider = TwilioWhatsAppProvider(settings)
+
+    raw_body = await request.body()
+    form_data = await request.form()
+    params = {k: str(v) for k, v in form_data.items()}
+    headers = {k.lower(): v for k, v in request.headers.items()}
+    resolved_url = _resolve_twilio_request_url(request)
+
+    if not provider.verify_webhook(headers, raw_body, url=resolved_url, form_params=params):
+        raise HTTPException(status_code=403, detail="Invalid Twilio webhook signature")
+
+    sid = params.get("MessageSid") or params.get("SmsSid")
+    msg_status = (params.get("MessageStatus") or params.get("SmsStatus") or "").upper()
+    if sid and msg_status:
+        msg = db.query(Message).filter(Message.wa_message_id == sid).first()
+        if msg:
+            msg.delivery_status = msg_status
+            db.commit()
+    return {"status": "ok"}
 
 
 @router.get("/meta")

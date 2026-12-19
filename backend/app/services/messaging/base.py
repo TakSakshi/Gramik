@@ -18,6 +18,7 @@ class SendMessageResult:
     wa_message_id: str
     status: str  # SENT, DELIVERED, FAILED
     error: Optional[str] = None
+    retryable: bool = True
 
 
 class MessagingProvider(ABC):

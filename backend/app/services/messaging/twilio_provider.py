@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid
 from typing import Any, Dict, Optional
 
@@ -22,9 +23,10 @@ class TwilioWhatsAppProvider(MessagingProvider):
     name = "twilio"
 
     def __init__(self, settings: Settings) -> None:
-        self.account_sid = settings.TWILIO_ACCOUNT_SID or ""
-        self.auth_token = settings.TWILIO_AUTH_TOKEN or ""
-        self.from_number = settings.TWILIO_WHATSAPP_FROM or ""
+        self.account_sid = (settings.TWILIO_ACCOUNT_SID or "").strip()
+        self.auth_token = (settings.TWILIO_AUTH_TOKEN or "").strip()
+        self.from_number = (settings.TWILIO_WHATSAPP_FROM or "").strip()
+        self.backend_url = (settings.BACKEND_URL or "").strip().rstrip("/")
 
     def is_configured(self) -> bool:
         return bool(self.account_sid and self.auth_token and self.from_number)
@@ -48,9 +50,12 @@ class TwilioWhatsAppProvider(MessagingProvider):
             from_wa = (
                 self.from_number
                 if self.from_number.startswith("whatsapp:")
-                else f"whatsapp:{self.from_number}"
+                else f"whatsapp:{normalize_phone(self.from_number)}"
             )
-            msg = client.messages.create(body=body, from_=from_wa, to=to_wa)
+            create_kwargs: Dict[str, Any] = {"body": body, "from_": from_wa, "to": to_wa}
+            if self.backend_url.startswith("https://"):
+                create_kwargs["status_callback"] = f"{self.backend_url}/api/webhooks/twilio/status"
+            msg = client.messages.create(**create_kwargs)
             return SendMessageResult(
                 provider=self.name,
                 wa_message_id=msg.sid,
@@ -58,11 +63,26 @@ class TwilioWhatsAppProvider(MessagingProvider):
             )
         except Exception as exc:
             logger.exception("Twilio send_message failed: %s", exc)
+            status_code = getattr(exc, "status", None)
+            err_code = getattr(exc, "code", None)
+            clean_err = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip()
+            clean_err = re.sub(r"\s+", " ", clean_err)
+            if err_code == 63038 or "63038" in clean_err:
+                clean_err = (
+                    "Twilio Sandbox daily limit (50 messages/day) reached on this account (code 63038). "
+                    "It resets automatically after 24 hours."
+                )
+            retryable = not (
+                err_code == 63038
+                or "63038" in clean_err
+                or (isinstance(status_code, int) and 400 <= status_code < 500 and status_code != 429)
+            )
             return SendMessageResult(
                 provider=self.name,
                 wa_message_id=f"twilio_err_{uuid.uuid4().hex[:10]}",
                 status="FAILED",
-                error=str(exc),
+                error=clean_err,
+                retryable=retryable,
             )
 
     def receive_webhook(self, payload: Dict[str, Any]) -> NormalizedInboundMessage:
