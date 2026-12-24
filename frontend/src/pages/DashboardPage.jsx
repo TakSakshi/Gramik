@@ -268,6 +268,81 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Recent SKU-Location Price Changes Table */}
+      <div className="rounded-xl border border-emerald-900/10 bg-white p-5 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Recent SKU Price Changes</h2>
+            <p className="text-xs text-slate-500">
+              Latest price movements detected across UP dark stores (existing locked deals remain unaffected)
+            </p>
+          </div>
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+            {(activity?.recent_price_changes || []).length} latest shifts
+          </span>
+        </div>
+
+        <div tabIndex={0} role="region" aria-label="Recent SKU price changes" className="table-wrapper max-h-72">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 font-semibold uppercase tracking-wider text-slate-600">
+                <th className="px-3 py-2.5">Product / SKU</th>
+                <th className="px-3 py-2.5">District & Store</th>
+                <th className="px-3 py-2.5">Previous Price</th>
+                <th className="px-3 py-2.5">New Price</th>
+                <th className="px-3 py-2.5">% Change</th>
+                <th className="px-3 py-2.5">Run</th>
+                <th className="px-3 py-2.5">Recorded</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(activity?.recent_price_changes || []).length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
+                    No price changes recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                (activity?.recent_price_changes || []).map((pc) => {
+                  const pct = pc.pct_change;
+                  const tone =
+                    pct > 0 ? 'bg-rose-50 text-rose-700' : pct < 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600';
+                  return (
+                    <tr key={pc.id} className="hover:bg-emerald-50/30">
+                      <td className="px-3 py-2.5">
+                        <div className="font-semibold text-slate-900">{pc.product_name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {pc.sku_code} • {pc.category}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-slate-800">{pc.district}</div>
+                        <div className="text-[11px] text-slate-500">{pc.dark_store}</div>
+                      </td>
+                      <td className="px-3 py-2.5 tabular-nums text-slate-500">
+                        Rs. {pc.previous_price.toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2.5 font-bold tabular-nums text-slate-900">
+                        Rs. {pc.new_price.toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={`inline-block rounded-full px-2 py-0.5 font-semibold tabular-nums ${tone}`}>
+                          {pct > 0 ? `+${pct}%` : `${pct}%`}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-700">#{pc.run_id}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
+                        {new Date(pc.recorded_at).toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* Activity Feed Row */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="rounded-xl border border-emerald-900/10 bg-white p-5 shadow-sm">

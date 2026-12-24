@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import api from '../api/client';
 import { AuthProvider } from '../context/AuthContext';
+import BuyerOrderPage from '../pages/BuyerOrderPage';
 import LoginPage from '../pages/LoginPage';
 import PricesPage from '../pages/PricesPage';
 import SimulatorPage from '../pages/SimulatorPage';
@@ -204,6 +205,82 @@ describe('Gramik Frontend Core Interactions', () => {
         trigger_alerts: true,
       });
       expect(screen.getByText(/Price run #25 finished/i)).toBeInTheDocument();
+    });
+  });
+
+  it('allows buyer to select product + qty, computes final bill at current price, and locks deal', async () => {
+    api.get.mockImplementation((url) => {
+      if (url === '/api/retailers') {
+        return Promise.resolve({
+          data: {
+            items: [{ id: 1, shop_name: 'Kisan Agro Kendra', owner_name: 'Ramesh', district: 'Lucknow' }],
+          },
+        });
+      }
+      if (url === '/api/prices') {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                sku_id: 1,
+                sku_code: 'GRM-FERT-001',
+                product_name: 'DAP 50kg',
+                brand: 'IFFCO',
+                pack_size: '50kg',
+                unit: 'bag',
+                category: 'Fertilisers',
+                location_id: 1,
+                district: 'Lucknow',
+                dark_store: 'Lucknow Central Hub',
+                current_price: 1350,
+                pct_change: 0,
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 99,
+        order_number: 'GRM-1099',
+        shop_name: 'Kisan Agro Kendra',
+        district: 'Lucknow',
+        total: 13500,
+        price_locked: true,
+        locked_at: new Date().toISOString(),
+        items: [{ id: 1, product_name: 'DAP 50kg', quantity: 10, unit_price: 1350, subtotal: 13500 }],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <BuyerOrderPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('DAP 50kg')).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const qtyInput = screen.getByLabelText('Quantity for DAP 50kg');
+    await user.clear(qtyInput);
+    await user.type(qtyInput, '10');
+
+    expect(screen.getByText(/13,500\.00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Lock Deal & Place Order/i }));
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/api/orders', {
+        retailer_id: 1,
+        district: 'Lucknow',
+        items: [{ sku_id: 1, quantity: 10, location_id: 1 }],
+      });
+      expect(screen.getByText(/Deal Locked & Order Placed: #GRM-1099/i)).toBeInTheDocument();
     });
   });
 });

@@ -3,6 +3,7 @@ import Layout from './components/Layout';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { WebSocketProvider } from './context/WebSocketContext';
 import AgentConsolePage from './pages/AgentConsolePage';
+import BuyerOrderPage from './pages/BuyerOrderPage';
 import ClusterChangesPage from './pages/ClusterChangesPage';
 import ClustersPage from './pages/ClustersPage';
 import DashboardPage from './pages/DashboardPage';
@@ -48,6 +49,7 @@ export function AppRoutes() {
         <Route path="retailers" element={<RetailersPage />} />
         <Route path="simulator" element={<SimulatorPage />} />
         <Route path="agent-console" element={<AgentConsolePage />} />
+        <Route path="buyer-order" element={<BuyerOrderPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="settings" element={<SettingsPage />} />
