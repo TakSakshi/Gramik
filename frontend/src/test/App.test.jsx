@@ -60,6 +60,34 @@ describe('Gramik Frontend Core Interactions', () => {
       });
     });
     expect(localStorage.getItem('gramik_token')).toBe('jwt-token-123');
+    const saved = JSON.parse(localStorage.getItem('gramik_saved_credentials') || '[]');
+    expect(saved.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('signs in with locally saved credential and stores new logins locally', async () => {
+    api.post.mockResolvedValue({
+      data: {
+        access_token: 'jwt-agent-456',
+        agent: { id: 2, name: 'Rajesh Sharma', email: 'rajesh@gramik.in', role: 'agent', active: true },
+      },
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByText('rajesh@gramik.in'));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/api/auth/login', {
+        email: 'rajesh@gramik.in',
+        password: 'gramik123',
+      });
+    });
   });
 
   it('loads retailer chat in WhatsApp Simulator and sends a rate query', async () => {

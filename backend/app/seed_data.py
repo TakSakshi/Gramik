@@ -5,6 +5,7 @@ Usage:
   python -m app.seed_data --reset  # clears and reseeds cleanly
 """
 import argparse
+import os
 import random
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -137,7 +138,11 @@ def reset_database(db) -> None:
         "product",
         "system_config",
     ]
-    db.execute(text(f"TRUNCATE TABLE {', '.join(tables)} RESTART IDENTITY CASCADE"))
+    if db.bind and db.bind.dialect.name == "sqlite":
+        for table in tables:
+            db.execute(text(f"DELETE FROM {table}"))
+    else:
+        db.execute(text(f"TRUNCATE TABLE {', '.join(tables)} RESTART IDENTITY CASCADE"))
     db.commit()
 
 
@@ -278,7 +283,7 @@ def seed_all(reset: bool = False) -> None:
             db.flush()
 
             # Run real K-Means clustering on key historical milestones so change log has real events
-            milestones = (0, 23) if settings.APP_ENV == "production" else (0, 8, 16, 23)
+            milestones = (0, 23) if (settings.APP_ENV == "production" or os.environ.get("VERCEL")) else (0, 8, 16, 23)
             if hour_idx in milestones:
                 recalculate_clusters(db, run_id=run.id)
 
