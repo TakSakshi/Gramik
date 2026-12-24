@@ -278,7 +278,8 @@ def seed_all(reset: bool = False) -> None:
             db.flush()
 
             # Run real K-Means clustering on key historical milestones so change log has real events
-            if hour_idx in (0, 8, 16, 23):
+            milestones = (0, 23) if settings.APP_ENV == "production" else (0, 8, 16, 23)
+            if hour_idx in milestones:
                 recalculate_clusters(db, run_id=run.id)
 
         # Ensure even workload assignment across sales agents for all active clusters

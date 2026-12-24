@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     APP_SECRET_KEY: str = "dev-secret-change-in-production"
 
     DATABASE_URL: str = "postgresql+psycopg2://jaypathak@localhost:5432/gramik_price_intel"
+    POSTGRES_URL: Optional[str] = None
+    POSTGRES_URL_NON_POOLING: Optional[str] = None
 
     FRONTEND_URL: str = "http://localhost:5173"
     BACKEND_URL: str = "http://localhost:8000"
