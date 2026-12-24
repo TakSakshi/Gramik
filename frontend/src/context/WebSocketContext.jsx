@@ -21,8 +21,10 @@ export function WebSocketProvider({ children }) {
 
     const connect = () => {
       const configuredWs = import.meta.env.VITE_WS_URL;
+      const configuredApi = import.meta.env.VITE_API_URL;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const base = configuredWs || `${proto}//${window.location.host}`;
+      const derivedFromApi = configuredApi ? configuredApi.replace(/^http/, 'ws').replace(/\/$/, '') : '';
+      const base = configuredWs || derivedFromApi || `${proto}//${window.location.host}`;
       const ws = new WebSocket(`${base}/ws/updates?token=${encodeURIComponent(token)}`);
       wsRef.current = ws;
 

@@ -1,16 +1,26 @@
+databases:
+  - name: gramik-price-intel-db
+    databaseName: gramik_price_intel
+    plan: free
+
 services:
   - type: web
     name: gramik-price-intel-api
-    env: python
-    buildCommand: pip install -r backend/requirements.txt && cd backend && alembic upgrade head
-    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && alembic upgrade head && python -m app.seed_data && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: APP_ENV
         value: production
       - key: MESSAGING_PROVIDER
         value: simulator
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: gramik-price-intel-db
+          property: connectionString
+      - key: FRONTEND_URL
+        value: https://gramik.vercel.app
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: APP_SECRET_KEY
