@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import desc
@@ -8,17 +9,85 @@ from app.models import Agent, Location, Order, OrderItem, PriceCurrent, Product,
 from app.schemas import OrderCreate, OrderStatusUpdate
 from app.security import get_current_agent
 from app.services.chatbot_service import _generate_order_number
+from app.websocket_manager import ws_manager
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
 
+def _lookup_current_price(
+    db: Session, sku_id: int, district: str | None, location_id: int | None
+) -> tuple[PriceCurrent | None, Location | None]:
+    if location_id is not None:
+        row = (
+            db.query(PriceCurrent, Location)
+            .join(Location, PriceCurrent.location_id == Location.id)
+            .filter(PriceCurrent.sku_id == sku_id, PriceCurrent.location_id == location_id)
+            .first()
+        )
+        if row:
+            return row
+    if district:
+        row = (
+            db.query(PriceCurrent, Location)
+            .join(Location, PriceCurrent.location_id == Location.id)
+            .filter(PriceCurrent.sku_id == sku_id, Location.district == district)
+            .order_by(PriceCurrent.updated_at.desc())
+            .first()
+        )
+        if row:
+            return row
+    row = (
+        db.query(PriceCurrent, Location)
+        .join(Location, PriceCurrent.location_id == Location.id)
+        .filter(PriceCurrent.sku_id == sku_id)
+        .order_by(PriceCurrent.updated_at.desc())
+        .first()
+    )
+    return row if row else (None, None)
+
+
 def _serialize_order(db: Session, o: Order, ret: Retailer) -> dict:
+    order_district = o.district or ret.district
     items = (
-        db.query(OrderItem, Product)
+        db.query(OrderItem, Product, Location)
         .join(Product, OrderItem.sku_id == Product.id)
+        .outerjoin(Location, OrderItem.location_id == Location.id)
         .filter(OrderItem.order_id == o.id)
         .all()
     )
+
+    serialized_items = []
+    market_total = 0.0
+
+    for it, prod, item_loc in items:
+        locked_unit = float(it.unit_price)
+        locked_sub = float(it.subtotal)
+        pc, loc = _lookup_current_price(db, prod.id, order_district, it.location_id)
+        market_unit = float(pc.price) if pc else locked_unit
+        market_sub = round(market_unit * it.quantity, 2)
+        market_total += market_sub
+        price_diff = round(market_unit - locked_unit, 2)
+
+        serialized_items.append(
+            {
+                "id": it.id,
+                "sku_id": prod.id,
+                "sku_code": prod.sku_code,
+                "product_name": prod.name,
+                "unit": prod.unit,
+                "pack_size": prod.pack_size,
+                "location_id": it.location_id or (loc.id if loc else None),
+                "dark_store": item_loc.dark_store_name if item_loc else (loc.dark_store_name if loc else None),
+                "quantity": it.quantity,
+                "unit_price": locked_unit,
+                "subtotal": locked_sub,
+                "current_market_price": market_unit,
+                "current_market_subtotal": market_sub,
+                "price_diff": price_diff,
+            }
+        )
+
+    locked_total = float(o.total)
     return {
         "id": o.id,
         "order_number": o.order_number,
@@ -26,22 +95,15 @@ def _serialize_order(db: Session, o: Order, ret: Retailer) -> dict:
         "retailer_name": ret.owner_name,
         "shop_name": ret.shop_name,
         "retailer_phone": ret.phone,
-        "district": ret.district,
+        "district": order_district,
         "status": o.status,
-        "total": float(o.total),
+        "price_locked": bool(o.price_locked),
+        "locked_at": o.locked_at,
+        "total": locked_total,
+        "current_market_total": round(market_total, 2),
+        "market_diff": round(market_total - locked_total, 2),
         "created_at": o.created_at,
-        "items": [
-            {
-                "id": it.id,
-                "sku_id": prod.id,
-                "sku_code": prod.sku_code,
-                "product_name": prod.name,
-                "quantity": it.quantity,
-                "unit_price": float(it.unit_price),
-                "subtotal": float(it.subtotal),
-            }
-            for it, prod in items
-        ],
+        "items": serialized_items,
     }
 
 
@@ -102,7 +164,7 @@ def get_order(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_order(
+async def create_order(
     payload: OrderCreate,
     db: Session = Depends(get_db),
     _: Agent = Depends(get_current_agent),
@@ -111,9 +173,20 @@ def create_order(
     if not ret:
         raise HTTPException(status_code=404, detail="Retailer not found")
 
+    target_district = payload.district or ret.district
+    now = datetime.now(timezone.utc)
+
     try:
         order_num = _generate_order_number(db)
-        order = Order(order_number=order_num, retailer_id=ret.id, status="CONFIRMED", total=Decimal("0.00"))
+        order = Order(
+            order_number=order_num,
+            retailer_id=ret.id,
+            district=target_district,
+            status="CONFIRMED",
+            total=Decimal("0.00"),
+            price_locked=True,
+            locked_at=now,
+        )
         db.add(order)
         db.flush()
 
@@ -122,14 +195,7 @@ def create_order(
             prod = db.query(Product).filter(Product.id == item_in.sku_id).first()
             if not prod:
                 raise HTTPException(status_code=404, detail=f"Product {item_in.sku_id} not found")
-            pc = (
-                db.query(PriceCurrent)
-                .join(Location, PriceCurrent.location_id == Location.id)
-                .filter(PriceCurrent.sku_id == prod.id, Location.district == ret.district)
-                .first()
-            )
-            if not pc:
-                pc = db.query(PriceCurrent).filter(PriceCurrent.sku_id == prod.id).first()
+            pc, loc = _lookup_current_price(db, prod.id, target_district, item_in.location_id)
             if not pc:
                 raise HTTPException(status_code=400, detail=f"No active price for {prod.name}")
 
@@ -140,6 +206,7 @@ def create_order(
                 OrderItem(
                     order_id=order.id,
                     sku_id=prod.id,
+                    location_id=loc.id if loc else None,
                     quantity=item_in.quantity,
                     unit_price=unit_p,
                     subtotal=sub,
@@ -149,13 +216,19 @@ def create_order(
         order.total = grand_total
         db.commit()
         db.refresh(order)
-        return _serialize_order(db, order, ret)
+        serialized = _serialize_order(db, order, ret)
     except HTTPException:
         db.rollback()
         raise
     except Exception:
         db.rollback()
         raise
+
+    await ws_manager.broadcast(
+        "order_created",
+        {"order_id": order.id, "order_number": order.order_number, "total": float(order.total)},
+    )
+    return serialized
 
 
 @router.put("/{order_id}/status")

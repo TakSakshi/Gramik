@@ -202,8 +202,43 @@ def get_recent_activity(
         .limit(8)
         .all()
     )
+    price_change_rows = (
+        db.query(PriceHistory, Product, Location)
+        .join(Product, PriceHistory.sku_id == Product.id)
+        .join(Location, PriceHistory.location_id == Location.id)
+        .filter(
+            PriceHistory.previous_price.isnot(None),
+            PriceHistory.price != PriceHistory.previous_price,
+        )
+        .order_by(PriceHistory.recorded_at.desc(), PriceHistory.id.desc())
+        .limit(12)
+        .all()
+    )
+
+    recent_price_changes = []
+    for ph, prod, loc in price_change_rows:
+        old_p = float(ph.previous_price or 0)
+        new_p = float(ph.price or 0)
+        pct = round(((new_p - old_p) / old_p) * 100.0, 2) if old_p > 0 else 0.0
+        recent_price_changes.append(
+            {
+                "id": ph.id,
+                "run_id": ph.run_id,
+                "sku_id": prod.id,
+                "sku_code": prod.sku_code,
+                "product_name": prod.name,
+                "category": prod.category,
+                "district": loc.district,
+                "dark_store": loc.dark_store_name,
+                "previous_price": old_p,
+                "new_price": new_p,
+                "pct_change": pct,
+                "recorded_at": ph.recorded_at,
+            }
+        )
 
     return {
+        "recent_price_changes": recent_price_changes,
         "recent_price_updates": [
             {
                 "id": r.id,

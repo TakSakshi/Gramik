@@ -124,3 +124,69 @@ def test_rate_query_order_creation_and_agent_handover_e2e(client, db, seeded_cor
     )
     assert fallback_res.status_code == 200
     assert ag2.name in fallback_res.json()["reply"]
+
+
+def test_locked_deal_unaffected_by_price_change_and_dashboard_changes(client, db, seeded_core):
+    """Website buyer order locks current prices; subsequent price changes do not affect the deal and appear in dashboard."""
+    headers = seeded_core["headers"]
+    dap = seeded_core["dap"]
+    urea = seeded_core["urea"]
+    l_lko = seeded_core["locations"][0]
+    ret_lko = seeded_core["ret_lko"]
+
+    # 1. Buyer places multi-item order on website at current Lucknow prices (DAP=1340, Urea=266)
+    order_res = client.post(
+        "/api/orders",
+        json={
+            "retailer_id": ret_lko.id,
+            "district": "Lucknow",
+            "items": [
+                {"sku_id": dap.id, "quantity": 10, "location_id": l_lko.id},
+                {"sku_id": urea.id, "quantity": 5, "location_id": l_lko.id},
+            ],
+        },
+        headers=headers,
+    )
+    assert order_res.status_code == 201
+    created = order_res.json()
+    assert created["price_locked"] is True
+    assert created["total"] == round(1340.0 * 10 + 266.0 * 5, 2)
+
+    # 2. Price spikes on DAP (1340 -> 1500) after deal is locked
+    upd = client.post(
+        "/api/prices/update",
+        json={"sku_id": dap.id, "location_id": l_lko.id, "new_price": 1500.0, "trigger_alerts": False},
+        headers=headers,
+    )
+    assert upd.status_code == 200
+
+    # 3. Verify locked deal total & unit_price remain completely unchanged while market comparison updates
+    fetched = client.get(f"/api/orders/{created['id']}", headers=headers).json()
+    assert fetched["total"] == round(1340.0 * 10 + 266.0 * 5, 2)
+    dap_item = next(it for it in fetched["items"] if it["sku_id"] == dap.id)
+    assert dap_item["unit_price"] == 1340.0
+    assert dap_item["current_market_price"] == 1500.0
+    assert fetched["current_market_total"] == round(1500.0 * 10 + 266.0 * 5, 2)
+
+    # 4. Verify dashboard recent-activity exposes SKU price changes
+    act = client.get("/api/dashboard/recent-activity", headers=headers).json()
+    assert len(act["recent_price_changes"]) >= 1
+    latest = act["recent_price_changes"][0]
+    assert latest["product_name"] == "DAP 50kg"
+    assert latest["previous_price"] == 1340.0
+    assert latest["new_price"] == 1500.0
+
+    # 5. Also verify chatbot quoted price locks before confirmation even if price changes mid-cart
+    client.post("/api/chat/simulator/webhook", json={"phone": ret_lko.phone, "message": "DAP ka rate"})
+    client.post("/api/chat/simulator/webhook", json={"phone": ret_lko.phone, "message": "1"})
+    quote = client.post("/api/chat/simulator/webhook", json={"phone": ret_lko.phone, "message": "4"})
+    assert "6000" in quote.json()["reply"]  # 4 x 1500
+
+    # Price increases again to 1650 before user confirms "1"
+    client.post(
+        "/api/prices/update",
+        json={"sku_id": dap.id, "location_id": l_lko.id, "new_price": 1650.0, "trigger_alerts": False},
+        headers=headers,
+    )
+    confirm = client.post("/api/chat/simulator/webhook", json={"phone": ret_lko.phone, "message": "1"})
+    assert "1500.00" in confirm.json()["reply"]

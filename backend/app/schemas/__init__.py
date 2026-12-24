@@ -91,10 +91,12 @@ class RetailerUpdate(BaseModel):
 class OrderItemInput(BaseModel):
     sku_id: int
     quantity: int = Field(..., gt=0)
+    location_id: Optional[int] = None
 
 
 class OrderCreate(BaseModel):
     retailer_id: int
+    district: Optional[str] = None
     items: List[OrderItemInput] = Field(..., min_length=1)
 
 

@@ -260,8 +260,11 @@ class Order(Base):
     id = Column(Integer, primary_key=True, index=True)
     order_number = Column(String(40), unique=True, nullable=False, index=True)
     retailer_id = Column(Integer, ForeignKey("retailer.id"), nullable=False, index=True)
+    district = Column(String(100), nullable=True)
     status = Column(String(30), nullable=False, default="CONFIRMED", index=True)
     total = Column(Numeric(12, 2), nullable=False)
+    price_locked = Column(Boolean, nullable=False, default=True)
+    locked_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
     retailer = relationship("Retailer", back_populates="orders")
@@ -274,12 +277,14 @@ class OrderItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False, index=True)
     sku_id = Column(Integer, ForeignKey("product.id"), nullable=False, index=True)
+    location_id = Column(Integer, ForeignKey("location.id"), nullable=True)
     quantity = Column(Integer, nullable=False)
     unit_price = Column(Numeric(10, 2), nullable=False)
     subtotal = Column(Numeric(12, 2), nullable=False)
 
     order = relationship("Order", back_populates="items")
     product = relationship("Product")
+    location = relationship("Location")
 
 
 class NotificationLog(Base):

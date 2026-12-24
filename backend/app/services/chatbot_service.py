@@ -1,7 +1,7 @@
 import logging
 import re
 import uuid
-from datetime import timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
@@ -376,21 +376,32 @@ def process_inbound_message(
         if q in {"1", "confirm", "haan", "yes", "ok"}:
             sku_id = ctx.get("pending_sku_id")
             qty = int(ctx.get("pending_qty") or 0)
+            locked_quoted_price = ctx.get("pending_unit_price")
+            pending_loc_id = ctx.get("pending_location_id")
             product = db.query(Product).filter(Product.id == sku_id).first()
             price_pair = _get_current_price_for_retailer(db, sku_id, retailer.district) if product else None
-            if not product or not price_pair or qty <= 0:
+            if not product or qty <= 0 or (locked_quoted_price is None and not price_pair):
                 conv.state = "IDLE"
                 reply_text = "Order process nahi ho saka. Kripya dubara rate check karein."
             else:
-                pc, _ = price_pair
-                unit_price = Decimal(str(round(float(pc.price), 2)))
+                if locked_quoted_price is not None:
+                    unit_price = Decimal(str(round(float(locked_quoted_price), 2)))
+                    loc_id = pending_loc_id or (price_pair[1].id if price_pair else None)
+                else:
+                    pc, loc = price_pair
+                    unit_price = Decimal(str(round(float(pc.price), 2)))
+                    loc_id = loc.id
                 subtotal = unit_price * qty
                 order_num = _generate_order_number(db)
+                now = datetime.now(timezone.utc)
                 order = Order(
                     order_number=order_num,
                     retailer_id=retailer.id,
+                    district=retailer.district,
                     status="CONFIRMED",
                     total=subtotal,
+                    price_locked=True,
+                    locked_at=now,
                 )
                 db.add(order)
                 db.flush()
@@ -398,6 +409,7 @@ def process_inbound_message(
                     OrderItem(
                         order_id=order.id,
                         sku_id=product.id,
+                        location_id=loc_id,
                         quantity=qty,
                         unit_price=unit_price,
                         subtotal=subtotal,
@@ -406,10 +418,12 @@ def process_inbound_message(
                 conv.state = "IDLE"
                 ctx.pop("pending_sku_id", None)
                 ctx.pop("pending_qty", None)
+                ctx.pop("pending_unit_price", None)
+                ctx.pop("pending_location_id", None)
                 if lang == "en":
-                    reply_text = f"Order #{order_num} placed successfully.\nType 'status' to check order status."
+                    reply_text = f"Order #{order_num} placed & price locked at Rs. {float(unit_price):.2f}/{product.unit}.\nType 'status' to check order status."
                 else:
-                    reply_text = f"Order #{order_num} place ho gaya.\nStatus ke liye 'status' likhein."
+                    reply_text = f"Order #{order_num} place ho gaya (Rate locked @ Rs. {float(unit_price):.2f}/{product.unit}).\nStatus ke liye 'status' likhein."
         elif q in {"2", "edit", "change"}:
             conv.state = "AWAITING_QTY"
             reply_text = "Kitne bag chahiye?" if lang == "hi" else "How many units do you want?"
@@ -417,6 +431,8 @@ def process_inbound_message(
             conv.state = "IDLE"
             ctx.pop("pending_sku_id", None)
             ctx.pop("pending_qty", None)
+            ctx.pop("pending_unit_price", None)
+            ctx.pop("pending_location_id", None)
             reply_text = "Order cancel kar diya gaya." if lang == "hi" else "Order cancelled."
         else:
             reply_text = "1. Confirm\n2. Edit\n3. Cancel"
@@ -439,12 +455,14 @@ def process_inbound_message(
                 conv.state = "IDLE"
                 reply_text = "Product nahi mila. Kripya product ka naam likhein (jaise 'DAP ka rate')."
             else:
-                pc, _ = price_pair
+                pc, loc = price_pair
                 unit_p = float(pc.price)
                 total = round(unit_p * qty, 2)
                 total_disp = f"{int(round(total))}" if abs(total - round(total)) < 0.05 else f"{total:.2f}"
                 ctx["pending_sku_id"] = product.id
                 ctx["pending_qty"] = qty
+                ctx["pending_unit_price"] = round(unit_p, 2)
+                ctx["pending_location_id"] = loc.id
                 conv.state = "CONFIRMING_ORDER"
                 reply_text = (
                     f"Cart:\n"
