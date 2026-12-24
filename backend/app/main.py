@@ -5,6 +5,8 @@ from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.database import Base, SessionLocal, engine
+from app.models import Agent
 from app.routers import (
     agents,
     auth,
@@ -35,6 +37,18 @@ app_settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if app_settings.APP_ENV == "production":
+        try:
+            Base.metadata.create_all(bind=engine)
+            db = SessionLocal()
+            try:
+                if db.query(Agent).count() == 0:
+                    from app.seed_data import seed_all
+                    seed_all(reset=False)
+            finally:
+                db.close()
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Production startup DB init/seed skipped: %s", exc)
     yield
     stop_simulator()
 

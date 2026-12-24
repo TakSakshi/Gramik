@@ -17,6 +17,22 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const formatLoginError = (err) => {
+    const status = err.response?.status;
+    const detail = err.response?.data?.detail;
+    if (detail) return detail;
+    if (!err.response) {
+      return 'Cannot reach backend API. Verify the backend server or VITE_API_URL.';
+    }
+    if (status === 404 || status === 405) {
+      return `Backend API endpoint not found (HTTP ${status}). Deploy the FastAPI backend (Render) and set VITE_API_URL in Vercel.`;
+    }
+    if (status >= 500) {
+      return `Backend server error (HTTP ${status}). Check DATABASE_URL and backend logs.`;
+    }
+    return 'Login failed. Please check credentials.';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -25,7 +41,7 @@ export default function LoginPage() {
       await login(email, password);
       navigate('/');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Login failed. Please check credentials.');
+      setError(formatLoginError(err));
     } finally {
       setSubmitting(false);
     }
@@ -40,7 +56,7 @@ export default function LoginPage() {
       await login(acct.email, acct.pass);
       navigate(acct.badge === 'Agent' ? '/agent-console' : '/');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Login failed.');
+      setError(formatLoginError(err));
     } finally {
       setSubmitting(false);
     }
